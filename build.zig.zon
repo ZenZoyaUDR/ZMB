@@ -1,0 +1,12 @@
+.{
+    .name = .ZMB,
+    .version = "0.1.1",
+    .fingerprint = 0x436f63801621c43f, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.15.2",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
