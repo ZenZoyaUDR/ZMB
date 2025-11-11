@@ -2,9 +2,9 @@ const std = @import("std");
 const mem = std.mem;
 const net = std.net;
 
-const PacketWriter = @import("../protocol/writer.zig").PacketWriter;
+const BotContext = @import("../context.zig").BotContext;
+
 const packet = @import("../net/packet.zig");
-const compression = @import("../net/compression.zig");
 
 /// Client Information packet (Configuration state, 0x00)
 pub const ClientInformation = struct {
@@ -17,13 +17,8 @@ pub const ClientInformation = struct {
     enable_text_filtering: bool = false,
     enable_server_listing: bool = true,
 
-    pub fn send(
-        self: ClientInformation,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: ClientInformation, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeString(self.locale);
         try writer.writeByte(self.view_distance);
         try writer.writeVarInt(self.chat_mode);
@@ -32,29 +27,15 @@ pub const ClientInformation = struct {
         try writer.writeVarInt(self.main_hand);
         try writer.writeBoolean(self.enable_text_filtering);
         try writer.writeBoolean(self.enable_server_listing);
-        try packet.send(stream, writer, 0x00, allocator, comp_ctx);
-    }
-
-    pub fn sendDefault(
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
-        const pkt = ClientInformation{};
-        try pkt.send(stream, writer, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x00, ctx.allocator, ctx.getCompression());
     }
 };
 
 /// Finish Configuration Acknowledgement (Configuration state, 0x03)
 pub const FinishConfigurationAck = struct {
-    pub fn send(
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
-        try packet.send(stream, writer, 0x03, allocator, comp_ctx);
+    pub fn send(ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
+        try packet.send(ctx.stream, writer, 0x03, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -64,19 +45,14 @@ pub const CookieResponse = struct {
     has_payload: bool = false,
     payload: []const u8 = &[_]u8{},
 
-    pub fn send(
-        self: CookieResponse,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: CookieResponse, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeString(self.key);
         try writer.writeBoolean(self.has_payload);
         if (self.has_payload) {
             try writer.writeBytes(self.payload);
         }
-        try packet.send(stream, writer, 0x01, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x01, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -84,15 +60,10 @@ pub const CookieResponse = struct {
 pub const PongResponse = struct {
     ping_id: i32,
 
-    pub fn send(
-        self: PongResponse,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: PongResponse, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeInt(self.ping_id);
-        try packet.send(stream, writer, 0x05, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x05, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -112,20 +83,15 @@ pub const KnownPacksResponse = struct {
         },
     },
 
-    pub fn send(
-        self: KnownPacksResponse,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: KnownPacksResponse, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeVarInt(@intCast(self.packs.len));
         for (self.packs) |pack| {
             try writer.writeString(pack.namespace);
             try writer.writeString(pack.id);
             try writer.writeString(pack.version);
         }
-        try packet.send(stream, writer, 0x07, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x07, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -136,18 +102,13 @@ pub const Handshake = struct {
     server_port: u16,
     next_state: i32,
 
-    pub fn send(
-        self: Handshake,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: Handshake, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeVarInt(self.protocol_version);
         try writer.writeString(self.server_address);
         try writer.writeUShort(self.server_port);
         try writer.writeVarInt(self.next_state);
-        try packet.send(stream, writer, 0x00, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x00, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -156,28 +117,19 @@ pub const LoginStart = struct {
     username: []const u8,
     uuid: u128 = 0,
 
-    pub fn send(
-        self: LoginStart,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: LoginStart, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeString(self.username);
         try writer.writeUUID(self.uuid);
-        try packet.send(stream, writer, 0x00, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, 0x00, ctx.allocator, ctx.getCompression());
     }
 };
 
 /// Login Success Acknowledgement (Login state, 0x03)
 pub const LoginSuccessAck = struct {
-    pub fn send(
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
-        try packet.send(stream, writer, 0x03, allocator, comp_ctx);
+    pub fn send(ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
+        try packet.send(ctx.stream, writer, 0x03, ctx.allocator, ctx.getCompression());
     }
 };
 
@@ -186,33 +138,10 @@ pub const KeepAliveResponse = struct {
     keep_alive_id: i64,
     packet_id: i32,
 
-    pub fn send(
-        self: KeepAliveResponse,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
+    pub fn send(self: KeepAliveResponse, ctx: *BotContext) !void {
+        const writer = ctx.getWriter();
         try writer.writeLong(self.keep_alive_id);
-        try packet.send(stream, writer, self.packet_id, allocator, comp_ctx);
-    }
-};
-
-/// Chat Message packet (Play state, 0x06)
-pub const ChatMessage = struct {
-    message: []const u8,
-
-    pub fn send(
-        self: ChatMessage,
-        stream: net.Stream,
-        writer: *PacketWriter,
-        allocator: mem.Allocator,
-        comp_ctx: *compression.CompressionContext,
-    ) !void {
-        var json_buf: [256]u8 = undefined;
-        const json = try std.fmt.bufPrint(&json_buf, "{{\"text\":\"{s}\"}}", .{self.message});
-        try writer.writeString(json);
-        try packet.send(stream, writer, 0x06, allocator, comp_ctx);
+        try packet.send(ctx.stream, writer, self.packet_id, ctx.allocator, ctx.getCompression());
     }
 };
 

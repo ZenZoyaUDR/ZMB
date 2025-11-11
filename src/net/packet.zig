@@ -77,7 +77,6 @@ pub fn read(
     defer allocator.free(packet_data);
 
     try stream_reader.readExactly(stream, packet_data);
-
     var reader = PacketReader.init(packet_data);
 
     if (comp_ctx.enabled) {

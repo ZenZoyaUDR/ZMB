@@ -206,11 +206,11 @@ pub const Logger = struct {
 
     // Wrapper functions for common events
     pub fn packetSent(self: *Logger, name: []const u8, packet_id: i32, state: []const u8) void {
-        self.info(.packet, "[TX] Sent {s} (0x{X:0>2}) [{s}]", .{ name, packet_id, state });
+        self.debug(.packet, "[TX] Sent {s} (0x{X:0>2}) [{s}]", .{ name, packet_id, state });
     }
 
     pub fn packetReceived(self: *Logger, name: []const u8, packet_id: i32, state: []const u8) void {
-        self.info(.packet, "[RX] Received {s} (0x{X:0>2}) [{s}]", .{ name, packet_id, state });
+        self.debug(.packet, "[RX] Received {s} (0x{X:0>2}) [{s}]", .{ name, packet_id, state });
     }
 
     pub fn packetUnknown(self: *Logger, packet_id: i32, state: []const u8) void {
@@ -218,7 +218,7 @@ pub const Logger = struct {
     }
 
     pub fn stateTransition(self: *Logger, from: []const u8, to: []const u8) void {
-        self.info(.state, "State transition: {s} to {s}", .{ from, to });
+        self.debug(.state, "State transition: {s} to {s}", .{ from, to });
     }
 };
 

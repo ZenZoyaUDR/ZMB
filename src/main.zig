@@ -2,10 +2,10 @@ const std = @import("std");
 const net = std.net;
 const mem = std.mem;
 
-const PacketWriter = @import("protocol/writer.zig").PacketWriter;
+const BotContext = @import("context.zig").BotContext;
+
 const connection = @import("net/connection.zig");
 const packet = @import("net/packet.zig");
-const compression = @import("net/compression.zig");
 const ConnectionState = @import("states/state.zig").ConnectionState;
 const login_state = @import("states/login.zig");
 const configuration_state = @import("states/configuration.zig");
@@ -34,48 +34,39 @@ pub fn main() !void {
     const server = args[1];
     const port = try std.fmt.parseInt(u16, args[2], 10);
     const username = args[3];
-    const log_level = if (args.len > 4) blk: {
-        if (mem.eql(u8, args[4], "debug")) break :blk log.LogLevel.debug;
-        if (mem.eql(u8, args[4], "warn")) break :blk log.LogLevel.warn;
-        if (mem.eql(u8, args[4], "error")) break :blk log.LogLevel.err;
-        break :blk log.LogLevel.info;
-    } else log.LogLevel.info;
+    const log_level = parseLogLevel(args);
 
     var logger = try log.Logger.initWithFile(allocator, log_level, true, "app.log");
     defer logger.deinit();
     log.setGlobalLogger(&logger);
 
-    // Initialize connection
+    // Initialize connection and context
     const stream = try connection.connect(allocator, server, port);
-    defer stream.close();
+    var ctx = BotContext.init(allocator, stream);
+    defer ctx.deinit();
 
-    var writer = PacketWriter.init(allocator);
-    defer writer.deinit();
+    try login_state.sendHandshake(&ctx, server, port);
+    try login_state.sendLoginStart(&ctx, username);
 
-    var comp_ctx = compression.CompressionContext.init();
-
-    try login_state.sendHandshake(stream, &writer, server, port, allocator, &comp_ctx);
-    try login_state.sendLoginStart(stream, &writer, username, allocator, &comp_ctx);
-
-    handleConnection(stream, &writer, allocator, &comp_ctx) catch |err| {
-        if (err != error.Disconnected) {
-            log.err(.network, "Connection error: {}", .{err});
-        }
-    };
+    handleConnection(&ctx);
 
     log.info(.system, "Bot stopped", .{});
 }
 
-fn handleConnection(
-    stream: net.Stream,
-    writer: *PacketWriter,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
-) !void {
+fn parseLogLevel(args: []const []const u8) log.LogLevel {
+    if (args.len <= 4) return .info;
+
+    if (mem.eql(u8, args[4], "debug")) return .debug;
+    if (mem.eql(u8, args[4], "warn")) return .warn;
+    if (mem.eql(u8, args[4], "error")) return .err;
+    return .info;
+}
+
+fn handleConnection(ctx: *BotContext) !void {
     var state: ConnectionState = .login;
 
     while (true) {
-        const pkt = packet.read(stream, allocator, comp_ctx) catch |err| {
+        const pkt = packet.read(ctx.stream, ctx.allocator, ctx.getCompression()) catch |err| {
             log.err(.network, "Packet read error: {}", .{err});
 
             if (err == error.ConnectionClosed and state == .configuration) {
@@ -84,13 +75,10 @@ fn handleConnection(
             }
             return err;
         };
-        defer allocator.free(pkt.data);
+        defer ctx.allocator.free(pkt.data);
 
-        const new_state = handlePacket(state, pkt.id, pkt.data, stream, writer, allocator, comp_ctx) catch |err| {
-            // Make sure we still free packet data even on error
-            if (err == error.Disconnected) {
-                return err;
-            }
+        const new_state = handlePacket(ctx, state, pkt.id, pkt.data) catch |err| {
+            if (err == error.Disconnected) return err;
             log.err(.network, "Packet handling error: {}", .{err});
             return err;
         };
@@ -102,19 +90,16 @@ fn handleConnection(
 }
 
 fn handlePacket(
+    ctx: *BotContext,
     state: ConnectionState,
     packet_id: i32,
     packet_data: []const u8,
-    stream: net.Stream,
-    writer: *PacketWriter,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
 ) !?ConnectionState {
     return switch (state) {
-        .login => try login_state.handlePacket(packet_id, packet_data, stream, writer, allocator, comp_ctx),
-        .configuration => try configuration_state.handlePacket(packet_id, packet_data, stream, writer, allocator, comp_ctx),
+        .login => try login_state.handlePacket(ctx, packet_id, packet_data),
+        .configuration => try configuration_state.handlePacket(ctx, packet_id, packet_data),
         .play => blk: {
-            try play_state.handlePacket(packet_id, packet_data, stream, writer, allocator, comp_ctx);
+            try play_state.handlePacket(ctx, packet_id, packet_data);
             break :blk null;
         },
     };

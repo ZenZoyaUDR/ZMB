@@ -2,63 +2,46 @@ const std = @import("std");
 const mem = std.mem;
 const net = std.net;
 
-const PacketWriter = @import("../protocol/writer.zig").PacketWriter;
+const BotContext = @import("../context.zig").BotContext;
+
 const PacketReader = @import("../protocol/reader.zig").PacketReader;
+const compression = @import("../net/compression.zig");
 const types = @import("../protocol/types.zig");
 const packets = @import("../protocol/packets.zig");
-const compression = @import("../net/compression.zig");
 const disconnect = @import("../handlers/disconnect.zig");
 const ConnectionState = @import("state.zig").ConnectionState;
 const log = @import("../logger.zig");
 
-pub fn sendHandshake(
-    stream: net.Stream,
-    writer: *PacketWriter,
-    server: []const u8,
-    port: u16,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
-) !void {
+pub fn sendHandshake(ctx: *BotContext, server: []const u8, port: u16) !void {
     const handshake = packets.Handshake{
         .protocol_version = types.PROTOCOL_VERSION,
         .server_address = server,
         .server_port = port,
         .next_state = @intFromEnum(types.NextState.login),
     };
-    try handshake.send(stream, writer, allocator, comp_ctx);
-
+    try handshake.send(ctx);
     log.packetSent("Handshake", 0x00, "login");
 }
 
-pub fn sendLoginStart(
-    stream: net.Stream,
-    writer: *PacketWriter,
-    username: []const u8,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
-) !void {
+pub fn sendLoginStart(ctx: *BotContext, username: []const u8) !void {
     const login = packets.LoginStart{
         .username = username,
         .uuid = 0,
     };
-    try login.send(stream, writer, allocator, comp_ctx);
-
+    try login.send(ctx);
     log.packetSent("Login Start", 0x00, "login");
 }
 
 pub fn handlePacket(
+    ctx: *BotContext,
     packet_id: i32,
     packet_data: []const u8,
-    stream: net.Stream,
-    writer: *PacketWriter,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
 ) !?ConnectionState {
     switch (packet_id) {
-        0x00 => try disconnect.handleDisconnect(packet_data, allocator),
+        0x00 => try disconnect.handleDisconnect(packet_data, ctx.allocator),
         0x01 => try handleEncryptionRequest(packet_data),
-        0x02 => return try handleLoginSuccess(stream, writer, allocator, comp_ctx),
-        0x03 => try handleSetCompression(packet_data, comp_ctx),
+        0x02 => return try handleLoginSuccess(ctx),
+        0x03 => try handleSetCompression(packet_data, ctx.getCompression()),
         else => log.packetUnknown(packet_id, "login"),
     }
     return null;
@@ -86,15 +69,10 @@ fn handleSetCompression(packet_data: []const u8, comp_ctx: *compression.Compress
     log.debug(.protocol, "Set Compression threshold to {d}", .{threshold});
 }
 
-fn handleLoginSuccess(
-    stream: net.Stream,
-    writer: *PacketWriter,
-    allocator: mem.Allocator,
-    comp_ctx: *compression.CompressionContext,
-) !ConnectionState {
+fn handleLoginSuccess(ctx: *BotContext) !ConnectionState {
     log.packetReceived("Login Success", 0x02, "login");
 
-    try packets.LoginSuccessAck.send(stream, writer, allocator, comp_ctx);
+    try packets.LoginSuccessAck.send(ctx);
     log.packetSent("Login Success Ack", 0x03, "login");
 
     log.stateTransition("LOGIN", "CONFIGURATION");
