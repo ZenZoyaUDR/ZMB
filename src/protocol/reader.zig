@@ -85,3 +85,81 @@ pub const PacketReader = struct {
         self.pos += len;
     }
 };
+
+// ====================================
+// Tests
+// ====================================
+const testing = std.testing;
+
+test "PacketReader: readVarInt single byte" {
+    var reader = PacketReader.init(&[_]u8{0x00});
+    try testing.expectEqual(@as(i32, 0), try reader.readVarInt());
+
+    reader = PacketReader.init(&[_]u8{0x7F});
+    try testing.expectEqual(@as(i32, 127), try reader.readVarInt());
+}
+
+test "PacketReader: readVarInt multi byte" {
+    var reader = PacketReader.init(&[_]u8{ 0x80, 0x01 });
+    try testing.expectEqual(@as(i32, 128), try reader.readVarInt());
+}
+
+test "PacketReader: readVarInt negative" {
+    var reader = PacketReader.init(&[_]u8{ 0xFF, 0xFF, 0xFF, 0xFF, 0x0F });
+    try testing.expectEqual(@as(i32, -1), try reader.readVarInt());
+}
+
+test "PacketReader: readString" {
+    const data = [_]u8{ 0x05, 'h', 'e', 'l', 'l', 'o' };
+    var reader = PacketReader.init(&data);
+    const str = try reader.readString(testing.allocator);
+    defer testing.allocator.free(str);
+    try testing.expectEqualStrings("hello", str);
+}
+
+test "PacketReader: readInt" {
+    const data = [_]u8{ 0x12, 0x34, 0x56, 0x78 };
+    var reader = PacketReader.init(&data);
+    try testing.expectEqual(@as(i32, 0x12345678), try reader.readInt());
+}
+
+test "PacketReader: readLong" {
+    const data = [_]u8{ 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF };
+    var reader = PacketReader.init(&data);
+    try testing.expectEqual(@as(i64, 0x0123456789ABCDEF), try reader.readLong());
+}
+
+test "PacketReader: readBoolean" {
+    var reader = PacketReader.init(&[_]u8{0x01});
+    try testing.expectEqual(true, try reader.readBoolean());
+
+    reader = PacketReader.init(&[_]u8{0x00});
+    try testing.expectEqual(false, try reader.readBoolean());
+}
+
+test "PacketReader: remaining" {
+    const data = [_]u8{ 0x01, 0x02, 0x03 };
+    var reader = PacketReader.init(&data);
+    try testing.expectEqual(@as(usize, 3), reader.remaining());
+
+    _ = try reader.readByte();
+    try testing.expectEqual(@as(usize, 2), reader.remaining());
+}
+
+test "Roundtrip: PacketWriter and PacketReader" {
+    const original_data = [_]u8{ 0x0A, 0x14, 0x1E, 0x28, 0x32 };
+    var writer = @import("writer.zig").PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    // Write data using PacketWriter
+    for (original_data) |byte| {
+        try writer.writeByte(byte);
+    }
+
+    // Read data back using PacketReader
+    var reader = PacketReader.init(writer.buffer.items);
+    for (original_data) |expected_byte| {
+        const read_byte = try reader.readByte();
+        try testing.expectEqual(expected_byte, read_byte);
+    }
+}

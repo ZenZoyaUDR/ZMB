@@ -2,6 +2,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 const net = std.net;
 
+const log = @import("../logger.zig");
+
 pub fn readExactly(stream: net.Stream, buffer: []u8) !void {
     var index: usize = 0;
     while (index < buffer.len) {
@@ -32,7 +34,7 @@ pub fn readVarInt(stream: net.Stream) !i32 {
         var byte_buf: [1]u8 = undefined;
         readExactly(stream, &byte_buf) catch |err| {
             if (err == error.EndOfStream and bytes_read > 0) {
-                std.debug.print("!! Warn: Connection closed while reading VarInt (read {} bytes)\n", .{bytes_read});
+                log.err(null, "Connection closed while reading VarInt (read {} bytes)", .{bytes_read});
                 return error.ConnectionClosed;
             }
             return err;

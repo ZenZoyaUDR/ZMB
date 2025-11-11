@@ -4,7 +4,7 @@ const mem = std.mem;
 
 const PacketWriter = @import("../protocol/writer.zig").PacketWriter;
 const PacketReader = @import("../protocol/reader.zig").PacketReader;
-const packet = @import("../net/packet.zig");
+const packets = @import("../protocol/packets.zig");
 const compression = @import("../net/compression.zig");
 
 pub fn handleChatMessage(
@@ -24,9 +24,8 @@ pub fn sendChatMessage(
     allocator: mem.Allocator,
     comp_ctx: *compression.CompressionContext,
 ) !void {
-    var json_buf: [256]u8 = undefined;
-    const json = try std.fmt.bufPrint(&json_buf, "{{\"text\":\"{s}\"}}", .{message});
-
-    try writer.writeString(json);
-    try packet.send(stream, writer, 0x06, allocator, comp_ctx);
+    const chat = packets.ChatMessage{
+        .message = message,
+    };
+    try chat.send(stream, writer, allocator, comp_ctx);
 }

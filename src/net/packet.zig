@@ -63,14 +63,12 @@ pub fn read(
 ) !types.Packet {
     const length = stream_reader.readVarInt(stream) catch |err| {
         if (err == error.ConnectionClosed or err == error.EndOfStream) {
-            std.debug.print("!! Warn: Connection closed while reading packet length\n", .{});
             return error.ConnectionClosed;
         }
         return err;
     };
 
     if (length <= 0 or length > types.MAX_PACKET_SIZE) {
-        std.debug.print("!! Warn: Invalid packet length: {}\n", .{length});
         return error.InvalidPacketLength;
     }
 

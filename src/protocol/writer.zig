@@ -80,3 +80,130 @@ pub const PacketWriter = struct {
         try self.buffer.appendSlice(self.allocator, bytes);
     }
 };
+
+// ====================================
+// Tests
+// ====================================
+const testing = std.testing;
+
+test "PacketWriter: writeVarInt single byte" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeVarInt(0);
+    try testing.expectEqualSlices(u8, &[_]u8{0x00}, writer.buffer.items);
+
+    writer.clear();
+    try writer.writeVarInt(127);
+    try testing.expectEqualSlices(u8, &[_]u8{0x7F}, writer.buffer.items);
+}
+
+test "PacketWriter: writeVarInt multi byte" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeVarInt(128);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x80, 0x01 }, writer.buffer.items);
+
+    writer.clear();
+    try writer.writeVarInt(255);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0xFF, 0x01 }, writer.buffer.items);
+}
+
+test "PacketWriter: writeVarInt negative" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeVarInt(-1);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0xFF, 0xFF, 0xFF, 0xFF, 0x0F }, writer.buffer.items);
+}
+
+test "PacketWriter: writeString" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeString("hello");
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x05, 'h', 'e', 'l', 'l', 'o' }, writer.buffer.items);
+}
+
+test "PacketWriter: writeString empty" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeString("");
+    try testing.expectEqualSlices(u8, &[_]u8{0x00}, writer.buffer.items);
+}
+
+test "PacketWriter: writeUShort" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeUShort(25565);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x63, 0xDD }, writer.buffer.items);
+}
+
+test "PacketWriter: writeInt" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeInt(0x12345678);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x12, 0x34, 0x56, 0x78 }, writer.buffer.items);
+}
+
+test "PacketWriter: writeLong" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeLong(0x0123456789ABCDEF);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF }, writer.buffer.items);
+}
+
+test "PacketWriter: writeBoolean" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeBoolean(true);
+    try testing.expectEqualSlices(u8, &[_]u8{0x01}, writer.buffer.items);
+
+    writer.clear();
+    try writer.writeBoolean(false);
+    try testing.expectEqualSlices(u8, &[_]u8{0x00}, writer.buffer.items);
+}
+
+test "PacketWriter: writeByte" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeByte(0xAB);
+    try testing.expectEqualSlices(u8, &[_]u8{0xAB}, writer.buffer.items);
+}
+
+test "PacketWriter: writeBytes" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeBytes(&[_]u8{ 0xDE, 0xAD, 0xBE, 0xEF });
+    try testing.expectEqualSlices(u8, &[_]u8{ 0xDE, 0xAD, 0xBE, 0xEF }, writer.buffer.items);
+}
+
+test "PacketWriter: writeUUID" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeUUID(0x0123456789ABCDEF0123456789ABCDEF);
+    try testing.expectEqualSlices(u8, &[_]u8{
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF,
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF,
+    }, writer.buffer.items);
+}
+
+test "PacketWriter: clear" {
+    var writer = PacketWriter.init(testing.allocator);
+    defer writer.deinit();
+
+    try writer.writeInt(12345);
+    try testing.expect(writer.buffer.items.len > 0);
+
+    writer.clear();
+    try testing.expectEqual(@as(usize, 0), writer.buffer.items.len);
+}

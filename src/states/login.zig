@@ -5,10 +5,11 @@ const net = std.net;
 const PacketWriter = @import("../protocol/writer.zig").PacketWriter;
 const PacketReader = @import("../protocol/reader.zig").PacketReader;
 const types = @import("../protocol/types.zig");
-const packet = @import("../net/packet.zig");
+const packets = @import("../protocol/packets.zig");
 const compression = @import("../net/compression.zig");
 const disconnect = @import("../handlers/disconnect.zig");
 const ConnectionState = @import("state.zig").ConnectionState;
+const log = @import("../logger.zig");
 
 pub fn sendHandshake(
     stream: net.Stream,
@@ -18,12 +19,15 @@ pub fn sendHandshake(
     allocator: mem.Allocator,
     comp_ctx: *compression.CompressionContext,
 ) !void {
-    std.debug.print("\nSent: Handshake\n", .{});
-    try writer.writeVarInt(types.PROTOCOL_VERSION);
-    try writer.writeString(server);
-    try writer.writeUShort(port);
-    try writer.writeVarInt(@intFromEnum(types.NextState.login));
-    try packet.send(stream, writer, 0x00, allocator, comp_ctx);
+    const handshake = packets.Handshake{
+        .protocol_version = types.PROTOCOL_VERSION,
+        .server_address = server,
+        .server_port = port,
+        .next_state = @intFromEnum(types.NextState.login),
+    };
+    try handshake.send(stream, writer, allocator, comp_ctx);
+
+    log.packetSent("Handshake", 0x00, "login");
 }
 
 pub fn sendLoginStart(
@@ -33,10 +37,13 @@ pub fn sendLoginStart(
     allocator: mem.Allocator,
     comp_ctx: *compression.CompressionContext,
 ) !void {
-    std.debug.print("Sent: Login start\n", .{});
-    try writer.writeString(username);
-    try writer.writeUUID(0); // UUID (all zeros for offline mode)
-    try packet.send(stream, writer, 0x00, allocator, comp_ctx);
+    const login = packets.LoginStart{
+        .username = username,
+        .uuid = 0,
+    };
+    try login.send(stream, writer, allocator, comp_ctx);
+
+    log.packetSent("Login Start", 0x00, "login");
 }
 
 pub fn handlePacket(
@@ -48,44 +55,35 @@ pub fn handlePacket(
     comp_ctx: *compression.CompressionContext,
 ) !?ConnectionState {
     switch (packet_id) {
-        0x00 => {
-            // Disconnect
-            try disconnect.handleDisconnect(packet_data, allocator);
-        },
-        0x01 => {
-            // Encryption Request
-            try handleEncryptionRequest(packet_data);
-        },
-        0x02 => {
-            // Login Success
-            return try handleLoginSuccess(stream, writer, allocator, comp_ctx);
-        },
-        0x03 => {
-            // Set Compression
-            try handleSetCompression(packet_data, comp_ctx);
-        },
-        else => {
-            std.debug.print("?? Unknown login packet: 0x{X:0>2}\n", .{packet_id});
-        },
+        0x00 => try disconnect.handleDisconnect(packet_data, allocator),
+        0x01 => try handleEncryptionRequest(packet_data),
+        0x02 => return try handleLoginSuccess(stream, writer, allocator, comp_ctx),
+        0x03 => try handleSetCompression(packet_data, comp_ctx),
+        else => log.packetUnknown(packet_id, "login"),
     }
     return null;
 }
 
-fn handleEncryptionRequest(
-    packet_data: []const u8,
-) !void {
-    std.debug.print("Received: Encryption Request\n", .{});
-    var reader = PacketReader.init(packet_data);
+fn handleEncryptionRequest(packet_data: []const u8) !void {
+    log.packetReceived("Encryption Request", 0x01, "login");
 
+    var reader = PacketReader.init(packet_data);
     const pubkey_len = reader.readVarInt() catch 0;
+
     if (pubkey_len > 0 and reader.pos + @as(usize, @intCast(pubkey_len)) <= packet_data.len) {
         try reader.skip(@intCast(pubkey_len));
     }
 
-    std.debug.print("!! Server requires encryption\n", .{});
-    std.debug.print("!! Full encryption not implemented yet\n", .{});
-    std.debug.print("!! This server needs online-mode authentication\n", .{});
+    log.info(null, "Encryption handling is not implemented. Disconnecting.", .{});
     return error.EncryptionRequired;
+}
+
+fn handleSetCompression(packet_data: []const u8, comp_ctx: *compression.CompressionContext) !void {
+    var reader = PacketReader.init(packet_data);
+    const threshold = try reader.readVarInt();
+
+    comp_ctx.setThreshold(threshold);
+    log.debug(.protocol, "Set Compression threshold to {d}", .{threshold});
 }
 
 fn handleLoginSuccess(
@@ -94,17 +92,11 @@ fn handleLoginSuccess(
     allocator: mem.Allocator,
     comp_ctx: *compression.CompressionContext,
 ) !ConnectionState {
-    std.debug.print("Received: Login successful\n", .{});
-    std.debug.print("Sent: Login acknowledged\n", .{});
+    log.packetReceived("Login Success", 0x02, "login");
 
-    try packet.send(stream, writer, 0x03, allocator, comp_ctx);
-    std.debug.print("\n!! Transitioned to configuration state\n\n", .{});
+    try packets.LoginSuccessAck.send(stream, writer, allocator, comp_ctx);
+    log.packetSent("Login Success Ack", 0x03, "login");
+
+    log.stateTransition("LOGIN", "CONFIGURATION");
     return ConnectionState.configuration;
-}
-
-fn handleSetCompression(packet_data: []const u8, comp_ctx: *compression.CompressionContext) !void {
-    var reader = PacketReader.init(packet_data);
-    const threshold = try reader.readVarInt();
-    std.debug.print("!! Compression enabled (threshold={})\n", .{threshold});
-    comp_ctx.setThreshold(threshold);
 }
